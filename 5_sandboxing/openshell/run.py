@@ -25,6 +25,7 @@ PROJECT_DIR = Path(__file__).resolve().parents[1]
 OPENSHELL_DIR = Path(__file__).resolve().parent
 POLICY_FILE = OPENSHELL_DIR / "policy.yaml"
 DOCKERFILE = PROJECT_DIR / "Dockerfile.openshell"
+IMAGE_TAG = "deep-research-agent:local"
 RUNS_DIR = PROJECT_DIR / "runs"
 
 NEBIUS_PROFILE = OPENSHELL_DIR / "providers" / "nebius-token-factory.yaml"
@@ -210,6 +211,8 @@ def run_agent(args: argparse.Namespace, env: dict[str, str]) -> int:
     }
     sandbox_env.update((key, env[key]) for key in SANDBOX_CONFIG_KEYS if env.get(key))
 
+    _run(["docker", "build", "-t", IMAGE_TAG, "-f", str(DOCKERFILE), str(PROJECT_DIR)], env=env)
+
     create_command = [
         "openshell",
         "sandbox",
@@ -217,7 +220,7 @@ def run_agent(args: argparse.Namespace, env: dict[str, str]) -> int:
         "--name",
         sandbox_name,
         "--from",
-        str(DOCKERFILE),
+        IMAGE_TAG,
         "--policy",
         str(POLICY_FILE),
         "--provider",
@@ -241,7 +244,7 @@ def run_agent(args: argparse.Namespace, env: dict[str, str]) -> int:
     # Keep the sandbox's main process alive. OpenShell transitions a sandbox to
     # Error when that process exits (even with status 0), which would make the
     # completed run unavailable for downloads and policy demonstrations.
-    create_command.extend(["--no-tty", "--", "/usr/bin/sleep", "infinity"])
+    create_command.extend(["--no-tty", "--detach", "--", "/usr/bin/sleep", "infinity"])
 
     create = _run(create_command, env=env, check=False)
     final_status = create.returncode

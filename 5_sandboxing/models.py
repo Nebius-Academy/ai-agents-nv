@@ -8,8 +8,8 @@ from langchain_nebius import ChatNebius
 
 load_dotenv()
 
-LEAD_MODEL_NAME = os.environ.get("LEAD_MODEL", "MiniMaxAI/MiniMax-M2.5")
-WORKER_MODEL_NAME = os.environ.get("WORKER_MODEL", "MiniMaxAI/MiniMax-M2.5")
+LEAD_MODEL_NAME = os.environ.get("LEAD_MODEL", "MiniMaxAI/MiniMax-M3")
+WORKER_MODEL_NAME = os.environ.get("WORKER_MODEL", "MiniMaxAI/MiniMax-M3")
 
 LEAD_MODEL = ChatNebius(
     model=LEAD_MODEL_NAME,
