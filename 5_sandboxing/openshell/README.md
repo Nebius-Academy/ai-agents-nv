@@ -5,7 +5,7 @@ OpenShell itself must be installed as NVIDIA's native CLI (the similarly named
 PyPI package is only its Python SDK), and an OpenShell gateway must be running.
 
 ```bash
-cd 3_orchestrating_deep_research
+cd 5_sandboxing
 cp .env.example .env
 uv sync --frozen
 
