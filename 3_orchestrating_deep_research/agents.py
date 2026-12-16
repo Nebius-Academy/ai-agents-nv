@@ -51,7 +51,7 @@ competitor_researcher_subagent = {
     "model": WORKER_MODEL,
 }
 
-# No tools key: audits only what was already gathered into findings/.
+# Do not inherit the lead agent's search tool; audit the gathered findings only.
 fact_checker_subagent = {
     "name": "fact-checker",
     "description": (
@@ -61,6 +61,7 @@ fact_checker_subagent = {
         "and funding figures -- is sourced, dated, and not overstated."
     ),
     "system_prompt": FACT_CHECKER_PROMPT,
+    "tools": [],
     "model": WORKER_MODEL,
 }
 
