@@ -468,16 +468,22 @@ def grade_synthesis(run_dir, gold_facts, cb, judge_model=None,
 CURRENT_CONFIG = None
 
 
-def set_config(name, lead, worker, judge):
-    """Swap the model roster and reload the deep-agent module."""
+def set_config(name, lead, worker, judge, improved=False):
+    """Swap the model roster and reload the deep-agent modules.
+
+    improved=True switches on the fixes to the agent: today's date in the
+    prompts, a tool for reading web pages, and required source URLs.
+    """
     global CURRENT_CONFIG
     os.environ["LEAD_MODEL"]   = lead
     os.environ["WORKER_MODEL"] = worker
     os.environ["JUDGE_MODEL"]  = judge
-    import models, agents
-    importlib.reload(models); importlib.reload(agents)
+    os.environ["AGENT_IMPROVED"] = "1" if improved else "0"
+    import models, prompts, agents
+    importlib.reload(models); importlib.reload(prompts); importlib.reload(agents)
     CURRENT_CONFIG = name
-    print(f"Config '{name}':  LEAD={lead}  |  WORKER={worker}  |  JUDGE={judge}")
+    print(f"Config '{name}':  LEAD={lead}  |  WORKER={worker}  |  JUDGE={judge}"
+          + ("  |  improved agent" if improved else ""))
 
 
 def _record_cost(stage, cost):
@@ -505,6 +511,29 @@ def run_deep_research(prompt):
 
 def _fmt_verdict(v):
     return {True: "YES", False: " NO"}.get(v, str(v))
+
+
+def _save_grades(run_dir, ret, rec):
+    """Write the grades next to the run they belong to, as grades.md."""
+    lines = [f"# Grades", "", f"Judge: `{rec['judge']}`", "", "## Retrieval", "",
+             f"- searches: {ret['num_search_calls']}",
+             f"- findings files: {ret['num_findings_files']}",
+             f"- coverage: {100*ret['coverage']:.0f}% ({ret['hits']}/{ret['total']})", ""]
+    lines += [f"  - {c}: {'found' if hit else 'missed'}" for c, hit in ret["per_competitor"].items()]
+    lines += ["", "## Rubric", ""]
+    for k, v in rec["rubric_scores"].items():
+        lines += [f"- **{_fmt_verdict(v).strip()}** `{k}`: {rec['rubric_reasons'][k]}"]
+    lines += ["", "## Facts", "",
+              f"{rec['facts_hit']} of the {rec['facts_in_scope']} gold facts about the tools "
+              f"the report analyses are in the report.", ""]
+    if rec["per_fact"]:
+        lines += ["| in the report? | tool | fact | judge's explanation |", "|---|---|---|---|"]
+        for pf in rec["per_fact"]:
+            why = " ".join(str(pf["why"]).split()).replace("|", "\\|")
+            lines += [f"| {'yes' if pf['contains'] else 'no'} | {pf['competitor']} | {pf['claim']} | {why} |"]
+    path = Path(run_dir) / "grades.md"
+    path.write_text("\n".join(lines) + "\n", encoding="utf-8")
+    print(f"  grades saved to {path}")
 
 
 def grade_saved_run(run_dir, gold_sources, gold_facts, judge=None, **prompts):
@@ -540,6 +569,7 @@ def grade_saved_run(run_dir, gold_sources, gold_facts, judge=None, **prompts):
     if rec["judge_no_answer"]:
         print(f"  judge gave no answer on {rec['judge_no_answer']} call(s)")
     _record_cost("evaluation", nebius)
+    _save_grades(run_dir, ret, rec)
 
     return {"retrieval": ret, "recommendation": rec}
 

@@ -2,6 +2,7 @@
 orchestrator-worker pattern. Each agent is steered entirely by its prompt.
 """
 
+import os
 from datetime import date
 
 LEAD_AGENT_PROMPT = """You are the lead agent of a competitor-research system.
@@ -66,9 +67,8 @@ CRITICAL OPERATING RULES (these override any instinct to answer directly):
 5. WRITE: Draft the competitive analysis, saving your synthesis to `notes.md`
    as you go. Build every claim from the findings files, preferring primary
    sources (the competitor's own site, pricing page, docs, filings, funding
-   announcements) over SEO listicles and undated aggregators. If the user says
-   what the final report should contain, follow that exactly and don't add any
-   other sections. Only if they don't, the report should contain:
+   announcements) over SEO listicles and undated aggregators. The report should
+   contain:
      - A one-paragraph executive summary (the competitive takeaway).
      - A COMPARISON MATRIX: competitors as rows, the shared dimensions as
        columns, cells sourced.
@@ -82,10 +82,8 @@ CRITICAL OPERATING RULES (these override any instinct to answer directly):
    claims, fix them before answering.
 
 7. ANSWER: Return the final, verified analysis with inline citations (URL +
-   date; copy the full https:// URLs from the findings files, and never cite a
-   findings file, the reader can't open it), in the format the user asked for (if they didn't ask for one, lead
-   with the executive summary and comparison matrix), and being honest about
-   what the research could not confirm.
+   date), leading with the executive summary and comparison matrix, and being
+   honest about what the research could not confirm.
 
 Hard limit: no more than 8 competitor-researcher subagents for one task, and
 only reach that ceiling for genuinely broad landscapes. If the request needs
@@ -145,14 +143,8 @@ Search strategy -- start WIDE, then narrow:
    return few results.
 2. Read results, reason about what you have vs. what's missing, then narrow
    toward the specific dimensions still empty.
-3. READ THE VENDOR'S OWN PAGES. Search results are short snippets, often from
-   blogs that are outdated or wrong. Before you write anything about prices,
-   commercial-use rights or indemnity, find the vendor's pricing page and terms
-   of service and open them with `read_page` (usually 2-4 pages). If the vendor
-   and a third-party site disagree, the vendor is right. If you could not
-   confirm something on the vendor's site, say so next to the claim.
-4. Stop once you can fill the dimensions with converging evidence. For one
-   competitor, more than ~8-10 tool calls is usually wasted -- scale to how much
+3. Stop once you can fill the dimensions with converging evidence. For one
+   competitor, more than ~6-8 tool calls is usually wasted -- scale to how much
    public information actually exists.
 
 Source quality (do not skip this):
@@ -166,8 +158,7 @@ Source quality (do not skip this):
 Output -- write to the filesystem, return a short reference:
 1. Write your FULL findings to `findings_file` with the tool, ORGANIZED BY THE
    REQUESTED DIMENSIONS (one section each), every claim on its own line tagged
-   with its full source URL (https://..., not just the name of the site) and
-   date, plus an explicit "GAPS:" section for any
+   with its source URL and date, plus an explicit "GAPS:" section for any
    dimension you could NOT fill.
 2. Return to the lead agent only a SHORT synthesis (a few sentences: the
    competitor's positioning, its 1-2 biggest strengths and weaknesses) plus the
@@ -209,14 +200,56 @@ information; audit only what was already gathered.
 """
 
 
-# The models don't know what day it is, and we ask them to date their sources.
-_TODAY = f"""
+# -----------------------------------------------------------------------------
+# The improved agent: set_config(..., improved=True). Without it, the prompts
+# above are used as they are.
+# -----------------------------------------------------------------------------
+def _replace(prompt, old, new):
+    assert prompt.count(old) == 1, old
+    return prompt.replace(old, new)
+
+
+if os.environ.get("AGENT_IMPROVED") == "1":
+    # 1. The user's format wins over our default report structure.
+    LEAD_AGENT_PROMPT = _replace(LEAD_AGENT_PROMPT,
+        """The report should
+   contain:""",
+        """If the user says
+   what the final report should contain, follow that exactly and don't add any
+   other sections. Only if they don't, the report should contain:""")
+    LEAD_AGENT_PROMPT = _replace(LEAD_AGENT_PROMPT,
+        """date), leading with the executive summary and comparison matrix, and being
+   honest about what the research could not confirm.""",
+        """date; copy the full https:// URLs from the findings files, and never cite a
+   findings file, the reader can't open it), in the format the user asked for
+   (if they didn't ask for one, lead with the executive summary and comparison
+   matrix), and being honest about what the research could not confirm.""")
+
+    # 2. Researchers read the vendor's pages and keep full URLs.
+    COMPETITOR_RESEARCHER_PROMPT = _replace(COMPETITOR_RESEARCHER_PROMPT,
+        """3. Stop once you can fill the dimensions with converging evidence. For one
+   competitor, more than ~6-8 tool calls is usually wasted -- scale to how much
+   public information actually exists.""",
+        """3. READ THE VENDOR'S OWN PAGES. Search results are short snippets, often from
+   blogs that are outdated or wrong. Before you write anything about prices,
+   commercial-use rights or indemnity, find the vendor's pricing page and terms
+   of service and open them with `read_page` (usually 2-4 pages). If the vendor
+   and a third-party site disagree, the vendor is right. If you could not
+   confirm something on the vendor's site, say so next to the claim.
+4. Stop once you can fill the dimensions with converging evidence. For one
+   competitor, more than ~8-10 tool calls is usually wasted -- scale to how much
+   public information actually exists.""")
+    COMPETITOR_RESEARCHER_PROMPT = _replace(COMPETITOR_RESEARCHER_PROMPT,
+        "with its source URL and date, plus",
+        "with its full source URL (https://..., not just the name of the site) and\n   date, plus")
+
+    # 3. The models don't know what day it is, and we ask them to date their sources.
+    _TODAY = f"""
 Today's date is {date.today().isoformat()}. When you record the date you accessed
 a source, use today's date. Give a publication date only if the source itself
 shows one. Never guess a date.
 """
-
-LEAD_AGENT_PROMPT += _TODAY
-COMPETITOR_SCOUT_PROMPT += _TODAY
-COMPETITOR_RESEARCHER_PROMPT += _TODAY
-FACT_CHECKER_PROMPT += _TODAY
+    LEAD_AGENT_PROMPT += _TODAY
+    COMPETITOR_SCOUT_PROMPT += _TODAY
+    COMPETITOR_RESEARCHER_PROMPT += _TODAY
+    FACT_CHECKER_PROMPT += _TODAY

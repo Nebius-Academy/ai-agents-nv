@@ -7,6 +7,8 @@ Orchestrator-worker pattern (Anthropic's multi-agent research system):
   - fact-checker          -> audits every sourced claim before it ships.
 """
 
+import os
+
 from deepagents import create_deep_agent
 
 from models import LEAD_MODEL, WORKER_MODEL
@@ -17,6 +19,9 @@ from prompts import (
     LEAD_AGENT_PROMPT,
 )
 from tools import internet_search, log_tool_calls, read_page, require_source_urls
+
+# set_config(..., improved=True) sets this and reloads the module.
+IMPROVED = os.environ.get("AGENT_IMPROVED") == "1"
 
 competitor_scout_subagent = {
     "name": "competitor-scout",
@@ -47,8 +52,8 @@ competitor_researcher_subagent = {
         "path. Dispatch several in parallel, one per competitor."
     ),
     "system_prompt": COMPETITOR_RESEARCHER_PROMPT,
-    "tools": [internet_search, read_page],
-    "middleware": [require_source_urls],
+    "tools": [internet_search, read_page] if IMPROVED else [internet_search],
+    "middleware": [require_source_urls] if IMPROVED else [],
     "model": WORKER_MODEL,
 }
 
