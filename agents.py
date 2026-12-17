@@ -16,7 +16,7 @@ from prompts import (
     FACT_CHECKER_PROMPT,
     LEAD_AGENT_PROMPT,
 )
-from tools import internet_search, log_tool_calls
+from tools import internet_search, log_tool_calls, read_page, require_source_urls
 
 competitor_scout_subagent = {
     "name": "competitor-scout",
@@ -47,7 +47,8 @@ competitor_researcher_subagent = {
         "path. Dispatch several in parallel, one per competitor."
     ),
     "system_prompt": COMPETITOR_RESEARCHER_PROMPT,
-    "tools": [internet_search],
+    "tools": [internet_search, read_page],
+    "middleware": [require_source_urls],
     "model": WORKER_MODEL,
 }
 

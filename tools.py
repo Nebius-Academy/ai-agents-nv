@@ -11,10 +11,12 @@ subagent tool calls do not pass through the parent agent's middleware.
 import json
 import logging
 import os
+import threading
 from typing import Literal
 
 from dotenv import load_dotenv
 from langchain.agents.middleware import wrap_tool_call
+from langchain_core.messages import ToolMessage
 from tavily import TavilyClient
 
 load_dotenv()
@@ -49,16 +51,70 @@ def internet_search(
 
 
 def _persist_search_call(query, max_results, topic, response):
-    trace_dir = os.environ.get("AGENT_TRACE_DIR")
-    if not trace_dir:
-        return
-    entry = {
+    _persist({
         "tool": "internet_search",
         "args": {"query": query, "max_results": max_results, "topic": topic},
         "response": _summarize_for_trace("internet_search", response),
-    }
-    with open(os.path.join(trace_dir, "tool_calls.jsonl"), "a") as f:
+    })
+
+
+# Researchers run in parallel and share one log file.
+_trace_lock = threading.Lock()
+
+
+def _persist(entry):
+    trace_dir = os.environ.get("AGENT_TRACE_DIR")
+    if not trace_dir:
+        return
+    with _trace_lock, open(os.path.join(trace_dir, "tool_calls.jsonl"), "a") as f:
         f.write(json.dumps(entry, default=str) + "\n")
+
+
+# Reading a page costs Tavily credits (1 per 5 pages), so we cap it per run.
+MAX_PAGES_PER_RUN = 40
+MAX_PAGE_CHARS = 30_000
+_pages_read = {}
+
+
+def read_page(url: str):
+    """Open a web page and return its text.
+
+    Search results only contain short snippets. Use this to read the vendor's
+    own pricing page, terms of service or docs before stating a price, a
+    usage right or an indemnity.
+    """
+    run = os.environ.get("AGENT_TRACE_DIR", "")
+    with _trace_lock:
+        if _pages_read.get(run, 0) >= MAX_PAGES_PER_RUN:
+            return "The page budget for this task is used up. Work with what you have."
+        _pages_read[run] = _pages_read.get(run, 0) + 1
+    try:
+        response = tavily_client.extract(urls=[url])
+        results = response.get("results") or []
+        text = (results[0].get("raw_content") or "") if results else ""
+    except Exception as e:
+        return f"Could not open {url}: {type(e).__name__}"
+    _persist({"tool": "read_page", "args": {"url": url}, "ok": bool(text)})
+    if not text:
+        return f"Could not open {url}. Try another page."
+    return text[:MAX_PAGE_CHARS]
+
+
+@wrap_tool_call
+def require_source_urls(request, handler):
+    """Send a findings file back to the researcher if it cites no URLs."""
+    call = request.tool_call
+    args = call.get("args") or {}
+    if (call["name"] == "write_file"
+            and "findings" in str(args.get("file_path", ""))
+            and "http" not in str(args.get("content", ""))):
+        return ToolMessage(
+            content="File not saved: it doesn't contain a single URL. Every claim needs "
+                    "the full https:// URL of the page it comes from, copied from your "
+                    "search results. Add the URLs and write the file again.",
+            tool_call_id=call["id"], name="write_file", status="error",
+        )
+    return handler(request)
 
 
 def _summarize_for_trace(tool_name, response):

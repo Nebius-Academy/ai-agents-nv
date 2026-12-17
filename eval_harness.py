@@ -212,6 +212,7 @@ def _search_result_urls(run_dir):
     searches = [c for c in calls if c["tool"] == "internet_search"]
     urls = [r["url"] for c in searches
             for r in ((c.get("response") or {}).get("results") or []) if r.get("url")]
+    urls += [c["args"]["url"] for c in calls if c["tool"] == "read_page" and c.get("ok")]
     return searches, {_normalise_url(u) for u in urls}
 
 
@@ -493,9 +494,11 @@ def run_deep_research(prompt):
     trace_path = run_dir / "tool_calls.jsonl"
     n_searches = sum(1 for l in (trace_path.read_text(encoding="utf-8").splitlines() if trace_path.exists() else [])
                      if l.strip() and json.loads(l)["tool"] == "internet_search")
-    nebius, tavily_cost = total_cost(cb, tavily_searches=n_searches)
+    n_pages = sum(1 for l in (trace_path.read_text(encoding="utf-8").splitlines() if trace_path.exists() else [])
+                  if l.strip() and json.loads(l)["tool"] == "read_page" and json.loads(l).get("ok"))
+    nebius, tavily_cost = total_cost(cb, tavily_searches=n_searches + n_pages / 5)
     print(f"\nRun folder: {run_dir}")
-    print(f"  searches: {n_searches}")
+    print(f"  searches: {n_searches}   pages read: {n_pages}")
     _record_cost("deep_research", nebius + tavily_cost)
     return run_dir
 
